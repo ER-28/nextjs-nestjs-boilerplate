@@ -1,0 +1,5 @@
+import { NextResponse } from 'next/server';
+
+export async function GET() {
+  return NextResponse.json({ apiUrl: process.env.API_URL || 'http://localhost:3001' });
+}

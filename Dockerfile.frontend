@@ -1,0 +1,43 @@
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+WORKDIR /app
+
+# ---
+FROM base AS prepare
+ENV PNPM_HOME="/root/.local/share/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+RUN pnpm add -g turbo@^2.10.0
+COPY . .
+RUN turbo prune frontend --docker
+
+# ---
+FROM base AS deps
+COPY --from=prepare /app/out/json/ .
+COPY --from=prepare /app/out/json/.npmrc ./
+RUN pnpm install --frozen-lockfile
+
+# ---
+FROM base AS builder
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=prepare /app/out/full/ .
+RUN pnpm --filter frontend build
+
+# ---
+FROM node:20-alpine AS runner
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nextjs
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+COPY --from=builder --chown=nextjs:nodejs /app/apps/frontend/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/frontend/.next/static ./apps/frontend/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/frontend/public ./apps/frontend/public
+
+USER nextjs
+EXPOSE 3000
+
+CMD ["node", "apps/frontend/server.js"]
